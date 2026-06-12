@@ -1,0 +1,249 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  name      String
+  roleId    Int
+  role      Role     @relation(fields: [roleId], references: [id])
+  employee  Employee?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  auditLogs AuditLog[]
+  executedPayrolls PayrollRun[]
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique // e.g., ADMIN, HR, ACCOUNTING
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Company {
+  id          Int      @id @default(autoincrement())
+  name        String
+  taxNumber   String   @unique
+  address     String?
+  departments Department[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Department {
+  id        Int      @id @default(autoincrement())
+  name      String
+  companyId Int
+  company   Company  @relation(fields: [companyId], references: [id])
+  positions Position[]
+  employees Employee[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Position {
+  id           Int        @id @default(autoincrement())
+  name         String
+  departmentId Int
+  department   Department @relation(fields: [departmentId], references: [id], onUpdate: NoAction, onDelete: NoAction)
+  employees    Employee[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Employee {
+  id              Int        @id @default(autoincrement())
+  userId          Int?       @unique
+  user            User?      @relation(fields: [userId], references: [id])
+  firstName       String
+  lastName        String
+  tcNo            String     @unique // Turkish Identity Number
+  sgkNo           String?    @unique // Social Security Number
+  birthDate       DateTime?
+  startDate       DateTime
+  endDate         DateTime?
+  departmentId    Int
+  department      Department @relation(fields: [departmentId], references: [id], onUpdate: NoAction, onDelete: NoAction)
+  positionId      Int
+  position        Position   @relation(fields: [positionId], references: [id], onUpdate: NoAction, onDelete: NoAction)
+  riskClass       String     @default("LOW") // LOW, DANGEROUS, HIGHLY_DANGEROUS
+  isActive        Boolean    @default(true)
+
+  salaries        SalaryHistory[]
+  attendances     AttendanceRecord[]
+  advances        Advance[]
+  bonuses         Bonus[]
+  payrollItems    PayrollItem[]
+  documents       Document[]
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+}
+
+model SalaryHistory {
+  id            Int      @id @default(autoincrement())
+  employeeId    Int
+  employee      Employee @relation(fields: [employeeId], references: [id])
+  grossSalary   Float
+  netSalary     Float?
+  effectiveDate DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model AttendanceRecord {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  date        DateTime
+  type        String   // NORMAL, WEEKEND, OVERTIME, SICK_LEAVE, ANNUAL_LEAVE, UNPAID_LEAVE, PUBLIC_HOLIDAY
+  hours       Float
+  isApproved  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Advance {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  amount      Float
+  date        DateTime
+  description String?
+  isDeducted  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Bonus {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  amount      Float
+  type        String   // BONUS, REWARD
+  date        DateTime
+  description String?
+  isPaid      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model TaxRule {
+  id                  Int      @id @default(autoincrement())
+  year                Int
+  sgkEmployeeRate     Float    // e.g. 0.14
+  unemploymentEmpRate Float    // e.g. 0.01
+  sgkEmployerRate     Float    // e.g. 0.155 (with regular 5% incentive)
+  unemploymentEmplrRate Float  // e.g. 0.02
+  stampTaxRate        Float    // e.g. 0.00759
+  minWageGross        Float    // Asgari Ucret Brut
+  minWageNet          Float    // Asgari Ucret Net
+
+  // Income Tax Brackets (Gelir Vergisi Dilimleri) - JSON for flexibility
+  incomeTaxBrackets   String   // Stores JSON array [{limit: 190000, rate: 0.15}, ...]
+
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model PayrollEngineVersion {
+  id          Int      @id @default(autoincrement())
+  version     String   @unique
+  description String?
+  releasedAt  DateTime @default(now())
+  isActive    Boolean  @default(true)
+  runs        PayrollRun[]
+}
+
+model PayrollRun {
+  id              Int      @id @default(autoincrement())
+  periodMonth     Int
+  periodYear      Int
+  engineVersionId Int
+  engineVersion   PayrollEngineVersion @relation(fields: [engineVersionId], references: [id])
+  executedById    Int
+  executedBy      User     @relation(fields: [executedById], references: [id])
+  status          String   @default("DRAFT") // DRAFT, FINALIZED
+
+  // Snapshots for immutability
+  taxRuleSnapshot String   @db.Text // Store the JSON serialized TaxRule used at the time
+
+  items           PayrollItem[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model PayrollItem {
+  id            Int        @id @default(autoincrement())
+  payrollRunId  Int
+  payrollRun    PayrollRun @relation(fields: [payrollRunId], references: [id], onUpdate: NoAction, onDelete: NoAction)
+  employeeId    Int
+  employee      Employee   @relation(fields: [employeeId], references: [id], onUpdate: NoAction, onDelete: NoAction)
+
+  // Salary Data Snapshot
+  baseGrossSalary Float
+  workedDays      Int
+
+  // Calculated Fields
+  grossSalary   Float
+  sgkBaseAmount Float
+  sgkEmployee   Float
+  unemploymentEmp Float
+  incomeTaxBase Float
+  incomeTax     Float
+  stampTax      Float
+
+  // Allowances & Deductions
+  overtimeAmount Float @default(0)
+  bonusAmount    Float @default(0)
+  advanceDeduction Float @default(0)
+
+  netSalary     Float
+
+  employerSgk   Float
+  employerUnemp Float
+  employerCost  Float
+
+  // Store detailed breakdown snapshot (JSON)
+  detailsSnapshot String @db.Text
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Document {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  type        String   // CONTRACT, ID_DOCUMENT, CERTIFICATE, MEDICAL_REPORT, DISCIPLINARY, MISC
+  fileName    String
+  filePath    String
+  fileSize    Int
+  mimeType    String
+  uploadedAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String   // CREATE, UPDATE, DELETE, LOGIN, RUN_PAYROLL
+  entityType  String   // Employee, SalaryHistory, PayrollRun...
+  entityId    Int?
+  oldValues   String?  @db.Text // JSON string
+  newValues   String?  @db.Text // JSON string
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+}
